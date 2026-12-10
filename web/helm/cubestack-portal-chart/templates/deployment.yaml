@@ -124,6 +124,10 @@ spec:
         - name: CUBESTACK_PILOT_URL
           value: {{ .Values.agentApiUrl | quote }}
         {{- end }}
+        # The data-space file service. Empty falls back to the Service the
+        # component's own chart creates in the portal's namespace.
+        - name: CUBESTACK_FILE_API_URL
+          value: {{ .Values.fileApiUrl | default (printf "http://cubestack-file-api.%s.svc" .Values.namespace) | quote }}
         {{- if .Values.gateway.url }}
         # AI Gateway base (model catalog / playground chat).
         - name: CUBESTACK_GATEWAT_URL

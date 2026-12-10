@@ -5,7 +5,10 @@ import { authedRequest, bareGet } from "@/test/auth";
 
 const { createNamespace, listNamespace } = vi.hoisted(() => ({ createNamespace: vi.fn(), listNamespace: vi.fn() }));
 
-vi.mock("@/lib/kubernetes", () => ({
+// The core client is stubbed; the error-classifying helpers stay real, so the
+// 409 path is tested against the function the route calls.
+vi.mock("@/lib/kubernetes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/kubernetes")>()),
   getCoreClient: () => ({ createNamespace, listNamespace }),
 }));
 

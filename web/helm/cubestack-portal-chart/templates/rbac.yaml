@@ -64,6 +64,19 @@ rules:
   - apiGroups: [""]
     resources: ["nodes"]
     verbs: ["list"]
+  # Data spaces. `list` and `get` back the console's listing and its per-request
+  # claim read (the uid it hands the file service); `create` backs the create
+  # dialog. No delete: this phase offers no delete path, and granting verbs the
+  # console cannot use only widens the surface.
+  #
+  # The routes' label selector is not a permission boundary — RBAC has none over
+  # label values — so what keeps a caller out of another tenant's claims is the
+  # platform's own authorization, which is still to come. Until then this is the
+  # same posture as the wizards above: any authenticated caller may create into
+  # the namespace the console offers.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["list", "get", "create"]
   # Discover the AI Gateway Service in envoy-gateway-system (playground model
   # list / chat) — list only: in-cluster the app then talks to
   # http://<svc>.<ns>.svc:<port> over DNS, so no services/proxy permission is

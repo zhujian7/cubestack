@@ -119,6 +119,14 @@ operatorNamespace: ""
 # Set it when the API runs elsewhere or the Service is named differently.
 agentApiUrl: ""
 
+# Data-space file service (the cubestack-file-api component). Empty = the
+# Service that component's own chart installs, in the portal's namespace
+# (http://cubestack-file-api.<namespace>.svc). Set it when the service runs
+# elsewhere, or when the portal is installed without one — an empty value
+# leaves the file section of the data space page in its "not configured" state
+# rather than hiding the page.
+fileApiUrl: ""
+
 # AI Gateway: the model catalog (chat tab + 系统默认 model source) and the
 # playground chat upstream.
 gateway:

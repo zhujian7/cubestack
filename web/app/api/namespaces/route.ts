@@ -1,5 +1,6 @@
-import { getCoreClient } from "@/lib/kubernetes";
+import { getCoreClient, isConflict } from "@/lib/kubernetes";
 import { withAuth } from "@/lib/auth/guard";
+import { defaultNamespaceOf, offeredNamespaces } from "@/lib/namespaces";
 
 // @kubernetes/client-node needs Node APIs (TLS, fs), not the Edge runtime.
 export const runtime = "nodejs";
@@ -15,18 +16,29 @@ export const dynamic = "force-dynamic";
 const DNS_LABEL_RE = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
 
 /**
- * Whether a client call failed because the object is already there.
+ * The namespace select's answer.
  *
- * A namespace the platform already has is not an error for a create wizard: the
- * select offers `default` plus "create a new one", and a user who types the name
- * of a tenant namespace that already exists means to deploy into it, which they
- * may. Reading both shapes the client has carried keeps that true across a
- * client upgrade (see `isNotFound` in lib/kubernetes.ts).
+ * The offer and the default come from lib/namespaces.ts, shared with the two
+ * create wizards, so a data space opens on the same namespace an environment
+ * would rather than a third rule of its own.
  */
-function isConflict(err: unknown): boolean {
-  const e = err as { code?: number | string; statusCode?: number } | null;
-  return e?.code === 409 || e?.statusCode === 409;
+export interface NamespaceListResponse {
+  namespaces: string[];
+  default: string | null;
 }
+
+export const GET = withAuth(async () => {
+  try {
+    const res = await getCoreClient().listNamespace({});
+    const names = (res.items ?? []).map((ns) => ns.metadata?.name ?? "").filter(Boolean);
+    const offered = offeredNamespaces(names);
+    const body: NamespaceListResponse = { namespaces: offered, default: defaultNamespaceOf(offered) };
+    return Response.json(body, { headers: { "Cache-Control": "no-store" } });
+  } catch (err) {
+    console.error("Failed to list namespaces:", err);
+    return Response.json({ error: "namespaceListFailed" }, { status: 500 });
+  }
+});
 
 /**
  * Create the namespace a create wizard names.

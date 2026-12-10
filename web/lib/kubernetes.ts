@@ -82,3 +82,16 @@ export function isNotFound(err: unknown): boolean {
   const e = err as { code?: number | string; statusCode?: number } | null;
   return e?.code === 404 || e?.statusCode === 404;
 }
+
+/**
+ * Whether a client call failed because the object is already there.
+ *
+ * What a collision means is the caller's to decide: a namespace a create wizard
+ * meets is one it may reuse, while a data space of the same name is a different
+ * space with its own uid, and creating one over it is refused. Both shapes are
+ * read for the same reason as `isNotFound` above.
+ */
+export function isConflict(err: unknown): boolean {
+  const e = err as { code?: number | string; statusCode?: number } | null;
+  return e?.code === 409 || e?.statusCode === 409;
+}
