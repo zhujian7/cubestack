@@ -28,4 +28,12 @@ describe("isActive", () => {
     expect(isActive("/devenv", "/dashboards")).toBe(false);
     expect(isActive("/playground", "/inference-services")).toBe(false);
   });
+
+  it("marks /data-spaces active on the list and on every space inside it", () => {
+    // A space is a nested route (/data-spaces/<namespace>/<name>); the nav entry
+    // belongs to the whole subtree, not only to its landing page.
+    expect(isActive("/data-spaces", "/data-spaces")).toBe(true);
+    expect(isActive("/data-spaces", "/data-spaces/research-a/data-7c91f2")).toBe(true);
+    expect(isActive("/data-spaces", "/dev-environments")).toBe(false);
+  });
 });

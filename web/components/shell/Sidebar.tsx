@@ -43,6 +43,7 @@ const LINK_ITEMS: NavItem[] = [
   },
   { key: "nav.inference", href: "/inference-services", icon: "server", dataOdId: "nav-inference" },
   { key: "nav.devenv", href: "/dev-environments", icon: "code", dataOdId: "nav-devenv" },
+  { key: "nav.dataspaces", href: "/data-spaces", icon: "database", dataOdId: "nav-dataspaces" },
   { key: "nav.cubepilot", href: "/cubepilot", icon: "spark", dataOdId: "nav-copilot" },
 ];
 

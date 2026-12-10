@@ -22,7 +22,8 @@ export type IconName =
   | "chevron"
   | "globe"
   | "help"
-  | "close";
+  | "close"
+  | "database";
 
 const ICONS: Record<IconName, ReactNode> = {
   brand: (
@@ -105,6 +106,14 @@ const ICONS: Record<IconName, ReactNode> = {
     </>
   ),
   close: <path d="M6 6l12 12M18 6 6 18" />,
+  // A stack of storage, for 数据空间: the one nav entry that is not a workload.
+  database: (
+    <>
+      <ellipse cx="12" cy="6" rx="7.5" ry="3" />
+      <path d="M4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6" />
+      <path d="M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3" />
+    </>
+  ),
 };
 
 /** Render one of the shell's inline icons at the given pixel size. */

@@ -27,10 +27,25 @@ export function validationMessage(
   t: (key: MessageKey, params?: Record<string, string | number>) => string,
   body: ValidationErrorBody,
   status: number,
-  prefix: "dev" | "inf",
+  prefix: "dev" | "inf" | "ds",
 ): string {
   const code = body.error;
   if (!code) return `HTTP ${status}`;
   const key = `${prefix}.err.${code}`;
   return key in KEY_SET ? t(key as MessageKey, body.params) : code;
+}
+
+/**
+ * The sentence for a file service refusal, in the user's own language.
+ *
+ * Its codes are the file service's own (design §10.2) rather than the console's,
+ * so they are namespaced under `ds.fs.` — a build older than the service still
+ * shows the code, which names the refusal where `HTTP 409` names nothing.
+ */
+export function fileServiceMessage(
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+  code: string,
+): string {
+  const key = `ds.fs.${code}`;
+  return key in KEY_SET ? t(key as MessageKey) : code;
 }
