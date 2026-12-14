@@ -126,3 +126,57 @@ export async function requestFile(input: {
   }
   return new Response(upstream.body, { status: upstream.status, headers });
 }
+
+/** The write endpoints the console's BFF proxies (design §10.2). */
+export const WRITE_KINDS = ["uploads", "directories", "rename", "entry"] as const;
+export type WriteKind = (typeof WRITE_KINDS)[number];
+
+/**
+ * One write request, forwarded to the file service.
+ *
+ * The status and the body come back as they arrived: telling the file service's
+ * `{code,message}` from the BFF's own `{error,params}` is the console's job. An
+ * upload's body is the caller's own stream — nothing here reads it, so a
+ * gigabyte cannot become a gigabyte of portal heap.
+ */
+export async function requestWrite(input: {
+  kind: WriteKind;
+  method: "POST" | "DELETE";
+  namespace: string;
+  name: string;
+  uid: string;
+  /** The caller's query, forwarded verbatim: the file service polices it. */
+  query: string;
+  body?: BodyInit | null;
+  contentType?: string;
+}): Promise<Response> {
+  const base = fileApiBaseUrl();
+  if (!base) return refusal({ code: "fileServiceUnavailable" }, 503);
+
+  const target = `${base}${spacePath(input.namespace, input.name)}/${input.kind}${input.query}`;
+  const headers: Record<string, string> = { "X-PVC-UID": input.uid };
+  if (input.contentType) headers["content-type"] = input.contentType;
+  const init: RequestInit & { duplex?: "half" } = {
+    method: input.method,
+    headers,
+    body: input.body,
+    cache: "no-store",
+  };
+  if (input.kind === "uploads") {
+    // Node's fetch requires this whenever the body is a stream.
+    init.duplex = "half";
+  }
+
+  let upstream: Response;
+  try {
+    upstream = await fetch(target, init);
+  } catch (err) {
+    console.error("File service write request failed:", err);
+    return refusal({ code: "fileServiceUnavailable" }, 503);
+  }
+
+  const out = new Headers(NO_STORE);
+  const contentType = upstream.headers.get("content-type");
+  if (contentType) out.set("content-type", contentType);
+  return new Response(upstream.body, { status: upstream.status, headers: out });
+}
