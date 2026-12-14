@@ -9,7 +9,7 @@
 // control and does not reshape the header.
 
 import { Box, Button, LinearProgress, Typography } from "@mui/material";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { failureOf, failureText } from "@/lib/dataspaces/failure";
 import { planDirectoryUpload, spaceWrites, type UploadOutcome } from "@/lib/dataspaces/mutations";
@@ -57,6 +57,13 @@ export function useUpload({ namespace, name, path, onUploaded }: UploadProps): U
   const [batch, setBatch] = useState<Batch | null>(null);
   const [busy, setBusy] = useState(false);
   const cancel = useRef<AbortController | null>(null);
+
+  // The report is about the directory the batch ran in, and the breadcrumb above
+  // it says which one that is: a count left over from another directory would be
+  // read as if it had happened here. A batch still running is not affected.
+  useEffect(() => {
+    setBatch(null);
+  }, [path]);
 
   const start = async (chosen: File[]) => {
     if (busy || chosen.length === 0) return;

@@ -496,6 +496,24 @@ describe("data space browser: uploading", () => {
     expect(writes(calls)).toHaveLength(0);
   });
 
+  it("does not leave one directory's count under the next directory", async () => {
+    stubPage({ uploads: [{ status: 201, body: { path: "a.txt", size: 1 } }] });
+    const container = await mount();
+
+    await pick(container, "dataspace-upload-input", [new File(["a"], "a.txt")]);
+    expect(container.querySelector('[data-od-id="dataspace-upload-result"]')).not.toBeNull();
+
+    // Moving on leaves the report behind: the breadcrumb above it names the
+    // directory, so a count from another one would be read as belonging here.
+    nav.search = "path=test-a";
+    await act(async () => {
+      roots[0].render(createElement(FileBrowser, { namespace: "research-a", name: "data-7c91f2" }));
+    });
+    await act(async () => {});
+
+    expect(container.querySelector('[data-od-id="dataspace-upload-result"]')).toBeNull();
+  });
+
   /** A directory next to a file, for the cases a directory's own rules need. */
   const WITH_DIR: Answer = {
     status: 200,

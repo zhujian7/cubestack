@@ -233,8 +233,12 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell align="right">{entry.isDir ? "—" : formatBytes(entry.size)}</TableCell>
-                  <TableCell align="right">{formatAge(entry.modTime)}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                    {entry.isDir ? "—" : formatBytes(entry.size)}
+                  </TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                    {formatAge(entry.modTime)}
+                  </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
                     <Button size="small" href={downloadHref(target)} data-od-id={`file-download-${entry.name}`}>
                       {t("ds.action.download")}
