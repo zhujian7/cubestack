@@ -9,7 +9,7 @@
 // control and does not reshape the header.
 
 import { Box, Button, LinearProgress, Typography } from "@mui/material";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { failureOf, failureText } from "@/lib/dataspaces/failure";
 import { planDirectoryUpload, spaceWrites, type UploadOutcome } from "@/lib/dataspaces/mutations";
@@ -54,16 +54,12 @@ export interface UploadProps {
 
 export function useUpload({ namespace, name, path, onUploaded }: UploadProps): UploadState {
   const [progress, setProgress] = useState<Progress | null>(null);
-  const [batch, setBatch] = useState<Batch | null>(null);
+  /** The last batch, and the directory it ran in: the report belongs where the
+   * files landed, and the breadcrumb above it says which directory that is, so
+   * a count from anywhere else must not appear under it. */
+  const [report, setReport] = useState<{ path: string; batch: Batch } | null>(null);
   const [busy, setBusy] = useState(false);
   const cancel = useRef<AbortController | null>(null);
-
-  // The report is about the directory the batch ran in, and the breadcrumb above
-  // it says which one that is: a count left over from another directory would be
-  // read as if it had happened here. A batch still running is not affected.
-  useEffect(() => {
-    setBatch(null);
-  }, [path]);
 
   const start = async (chosen: File[]) => {
     if (busy || chosen.length === 0) return;
@@ -78,7 +74,7 @@ export function useUpload({ namespace, name, path, onUploaded }: UploadProps): U
     cancel.current = stopped;
 
     setBusy(true);
-    setBatch(null);
+    setReport(null);
     setProgress({ done: 0, total: items.length, current: items[0].path });
     try {
       const dirs = await run.makeDirectories(plan.directories.map(under));
@@ -89,7 +85,10 @@ export function useUpload({ namespace, name, path, onUploaded }: UploadProps): U
       );
       const failed = outcomes.filter((outcome) => !outcome.ok);
       const ok = outcomes.length - failed.length;
-      setBatch({ ok, failed, pending: items.length - outcomes.length, dirsFailed: dirs.failed.length });
+      setReport({
+        path,
+        batch: { ok, failed, pending: items.length - outcomes.length, dirsFailed: dirs.failed.length },
+      });
       if (ok > 0) onUploaded();
     } finally {
       setBusy(false);
@@ -98,7 +97,13 @@ export function useUpload({ namespace, name, path, onUploaded }: UploadProps): U
     }
   };
 
-  return { busy, progress, batch, start, cancel: () => cancel.current?.abort() };
+  return {
+    busy,
+    progress,
+    batch: report?.path === path ? report.batch : null,
+    start,
+    cancel: () => cancel.current?.abort(),
+  };
 }
 
 /** The two pickers and their buttons, for the page's row of actions. */

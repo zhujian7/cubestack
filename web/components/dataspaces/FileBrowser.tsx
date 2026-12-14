@@ -195,9 +195,9 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
           <TableHead>
             <TableRow>
               {/* The name takes whatever is left; the three narrow columns are
-                  sized to their contents so the row's actions sit next to the
-                  data rather than at the far edge of the card. */}
-              <TableCell>{t("ds.col.name")}</TableCell>
+                  sized to their contents, so the row's actions sit in one block
+                  at the right rather than floating in the middle of a gap. */}
+              <TableCell sx={{ width: "100%" }}>{t("ds.col.name")}</TableCell>
               <TableCell align="right" sx={{ whiteSpace: "nowrap", width: "1%" }}>
                 {t("ds.col.size")}
               </TableCell>
