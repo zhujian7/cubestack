@@ -1,13 +1,14 @@
 "use client";
 
 // The browser's upload half: pick files or a whole directory, watch them go up
-// one at a time, and see which ones did not make it.
+// one at a time, and read what came of it.
 //
-// The panel holds no listing of its own. A batch that put something in the space
-// says so, and the browser re-reads the directory — which is also how a file the
-// service refused at the commit point gets its true answer (design §8.1).
+// The state is a hook and the two things that show it are separate components on
+// purpose: the buttons belong in the page's row of actions, and the report
+// belongs under the breadcrumb, where a line of text is not mistaken for a
+// control and does not reshape the header.
 
-import { Box, Button, LinearProgress, List, ListItem, ListItemText, Typography } from "@mui/material";
+import { Box, Button, LinearProgress, Typography } from "@mui/material";
 import { useRef, useState } from "react";
 
 import { failureOf, failureText } from "@/lib/dataspaces/failure";
@@ -33,7 +34,16 @@ interface Progress {
   current: string;
 }
 
-export interface UploadPanelProps {
+export interface UploadState {
+  busy: boolean;
+  progress: Progress | null;
+  batch: Batch | null;
+  /** Send a picked batch; resolves when it has stopped, done or cancelled. */
+  start(files: File[]): Promise<void>;
+  cancel(): void;
+}
+
+export interface UploadProps {
   namespace: string;
   name: string;
   /** The directory on screen: where everything picked here lands. */
@@ -42,17 +52,13 @@ export interface UploadPanelProps {
   onUploaded: () => void;
 }
 
-export function UploadPanel({ namespace, name, path, onUploaded }: UploadPanelProps) {
-  const { t } = useI18n();
+export function useUpload({ namespace, name, path, onUploaded }: UploadProps): UploadState {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [busy, setBusy] = useState(false);
   const cancel = useRef<AbortController | null>(null);
-  const files = useRef<HTMLInputElement>(null);
-  const directory = useRef<HTMLInputElement>(null);
 
-  const start = async (picked: FileList | null) => {
-    const chosen = picked ? Array.from(picked) : [];
+  const start = async (chosen: File[]) => {
     if (busy || chosen.length === 0) return;
 
     // A picked path is relative to what was picked; the batch lands in the
@@ -82,11 +88,81 @@ export function UploadPanel({ namespace, name, path, onUploaded }: UploadPanelPr
       setBusy(false);
       setProgress(null);
       cancel.current = null;
-      // So picking the same file twice in one visit still fires a change.
-      if (files.current) files.current.value = "";
-      if (directory.current) directory.current.value = "";
     }
   };
+
+  return { busy, progress, batch, start, cancel: () => cancel.current?.abort() };
+}
+
+/** The two pickers and their buttons, for the page's row of actions. */
+export function UploadButtons({ upload }: { upload: UploadState }) {
+  const { t } = useI18n();
+  const files = useRef<HTMLInputElement>(null);
+  const directory = useRef<HTMLInputElement>(null);
+
+  return (
+    <>
+      <Button
+        variant="contained"
+        disabled={upload.busy}
+        onClick={() => files.current?.click()}
+        data-od-id="dataspace-upload-files"
+      >
+        {t("ds.action.upload")}
+      </Button>
+      <Button
+        variant="outlined"
+        disabled={upload.busy}
+        onClick={() => directory.current?.click()}
+        data-od-id="dataspace-upload-directory"
+      >
+        {t("ds.action.uploadDir")}
+      </Button>
+      {upload.busy ? (
+        <Button onClick={upload.cancel} data-od-id="dataspace-upload-cancel">
+          {t("ds.action.cancel")}
+        </Button>
+      ) : null}
+
+      {/* Hidden behind the buttons above. A directory pick is the same input
+          with the browser's own directory attribute, and the relative paths it
+          fills in are the whole of planDirectoryUpload. Each picker is emptied
+          when its batch ends, so picking the same file twice fires a change. */}
+      <input
+        ref={files}
+        type="file"
+        multiple
+        hidden
+        data-od-id="dataspace-upload-input"
+        onChange={(event) => {
+          const input = event.currentTarget;
+          void upload.start(Array.from(input.files ?? [])).then(() => {
+            input.value = "";
+          });
+        }}
+      />
+      <input
+        ref={directory}
+        type="file"
+        hidden
+        data-od-id="dataspace-upload-dir-input"
+        onChange={(event) => {
+          const input = event.currentTarget;
+          void upload.start(Array.from(input.files ?? [])).then(() => {
+            input.value = "";
+          });
+        }}
+        {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+      />
+    </>
+  );
+}
+
+/** What the batch is doing, or did; nothing at all when there is no batch. */
+export function UploadReport({ upload }: { upload: UploadState }) {
+  const { t } = useI18n();
+  const { progress, batch } = upload;
+  if (!progress && !batch) return null;
 
   /** A refusal in the upload's own words. FILE_TOO_LARGE is the one code that
    * means two things — the preview's 1 MiB on the read path, the upload cap
@@ -98,51 +174,10 @@ export function UploadPanel({ namespace, name, path, onUploaded }: UploadPanelPr
   };
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 240 }} data-od-id="dataspace-upload">
-      <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", justifyContent: "flex-end" }}>
-        <Button
-          variant="outlined"
-          disabled={busy}
-          onClick={() => files.current?.click()}
-          data-od-id="dataspace-upload-files"
-        >
-          {t("ds.action.upload")}
-        </Button>
-        <Button
-          variant="outlined"
-          disabled={busy}
-          onClick={() => directory.current?.click()}
-          data-od-id="dataspace-upload-directory"
-        >
-          {t("ds.action.uploadDir")}
-        </Button>
-        {busy ? (
-          <Button onClick={() => cancel.current?.abort()} data-od-id="dataspace-upload-cancel">
-            {t("ds.action.cancel")}
-          </Button>
-        ) : null}
-      </Box>
-
-      {/* One picker each, hidden behind the buttons above. A directory pick is
-          the same input with the browser's own directory attribute, and the
-          relative paths it fills in are the whole of planDirectoryUpload. */}
-      <input
-        ref={files}
-        type="file"
-        multiple
-        hidden
-        data-od-id="dataspace-upload-input"
-        onChange={(event) => void start(event.target.files)}
-      />
-      <input
-        ref={directory}
-        type="file"
-        hidden
-        data-od-id="dataspace-upload-dir-input"
-        onChange={(event) => void start(event.target.files)}
-        {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
-      />
-
+    <Box
+      sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, px: 1.5, py: 1 }}
+      data-od-id="dataspace-upload-result"
+    >
       {progress ? (
         <Box data-od-id="dataspace-upload-progress">
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -151,17 +186,18 @@ export function UploadPanel({ namespace, name, path, onUploaded }: UploadPanelPr
           <LinearProgress
             variant="determinate"
             value={progress.total === 0 ? 0 : (progress.done / progress.total) * 100}
+            sx={{ mt: 0.5 }}
           />
         </Box>
       ) : null}
 
       {batch ? (
-        <Box data-od-id="dataspace-upload-result">
+        <>
           <Typography variant="body2">
             {t("ds.upload.counts", { ok: batch.ok, failed: batch.failed.length, pending: batch.pending })}
           </Typography>
           {batch.dirsFailed > 0 ? (
-            <Typography variant="caption" sx={{ color: "text.secondary" }} data-od-id="dataspace-upload-dirs-failed">
+            <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }} data-od-id="dataspace-upload-dirs-failed">
               {t("ds.upload.dirFailed", { count: batch.dirsFailed })}
             </Typography>
           ) : null}
@@ -170,16 +206,14 @@ export function UploadPanel({ namespace, name, path, onUploaded }: UploadPanelPr
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
                 {t("ds.upload.failed")}
               </Typography>
-              <List dense disablePadding>
-                {batch.failed.map((outcome) => (
-                  <ListItem key={outcome.path} disableGutters sx={{ display: "block" }}>
-                    <ListItemText primary={outcome.path} secondary={reason(outcome)} />
-                  </ListItem>
-                ))}
-              </List>
+              {batch.failed.map((outcome) => (
+                <Typography key={outcome.path} variant="caption" color="error" sx={{ display: "block" }}>
+                  {outcome.path} — {reason(outcome)}
+                </Typography>
+              ))}
             </Box>
           ) : null}
-        </Box>
+        </>
       ) : null}
     </Box>
   );

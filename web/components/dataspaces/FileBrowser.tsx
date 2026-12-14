@@ -37,7 +37,7 @@ import { DeleteDialog } from "./DeleteDialog";
 import { NewFolderDialog } from "./NewFolderDialog";
 import { PreviewDrawer } from "./PreviewDrawer";
 import { RenameDialog } from "./RenameDialog";
-import { UploadPanel } from "./UploadPanel";
+import { UploadButtons, UploadReport, useUpload } from "./Upload";
 
 /** The space root, as the file service names it. */
 const ROOT = ".";
@@ -91,6 +91,13 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
   const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
   /** The entry a delete is open on; only a directory can hold anything. */
   const [deleting, setDeleting] = useState<{ path: string; name: string; isDir: boolean } | null>(null);
+
+  const upload = useUpload({
+    namespace,
+    name,
+    path,
+    onUploaded: () => setRevision((count) => count + 1),
+  });
 
   const base = `/api/data-spaces/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   const downloadHref = (target: string) => withBasePath(`${base}/download?path=${encodeURIComponent(target)}`);
@@ -187,10 +194,19 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
         <Table size="small" data-od-id="dataspace-file-table">
           <TableHead>
             <TableRow>
+              {/* The name takes whatever is left; the three narrow columns are
+                  sized to their contents so the row's actions sit next to the
+                  data rather than at the far edge of the card. */}
               <TableCell>{t("ds.col.name")}</TableCell>
-              <TableCell>{t("ds.col.size")}</TableCell>
-              <TableCell>{t("ds.col.modified")}</TableCell>
-              <TableCell align="right">{t("ds.col.actions")}</TableCell>
+              <TableCell align="right" sx={{ whiteSpace: "nowrap", width: "1%" }}>
+                {t("ds.col.size")}
+              </TableCell>
+              <TableCell align="right" sx={{ whiteSpace: "nowrap", width: "1%" }}>
+                {t("ds.col.modified")}
+              </TableCell>
+              <TableCell align="right" sx={{ whiteSpace: "nowrap", width: "1%" }}>
+                {t("ds.col.actions")}
+              </TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -217,9 +233,9 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell>{entry.isDir ? "—" : formatBytes(entry.size)}</TableCell>
-                  <TableCell>{formatAge(entry.modTime)}</TableCell>
-                  <TableCell align="right">
+                  <TableCell align="right">{entry.isDir ? "—" : formatBytes(entry.size)}</TableCell>
+                  <TableCell align="right">{formatAge(entry.modTime)}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
                     <Button size="small" href={downloadHref(target)} data-od-id={`file-download-${entry.name}`}>
                       {t("ds.action.download")}
                     </Button>
@@ -246,7 +262,7 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
 
   return (
     <Box sx={{ p: 3, display: "flex", flexDirection: "column", gap: 2 }}>
-      <Box sx={{ display: "flex", alignItems: "flex-start", gap: 2, flexWrap: "wrap" }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
         <Box sx={{ flex: 1, minWidth: 260 }}>
           <Typography variant="h5" data-od-id="dataspace-browse-title">
             {space?.displayName ?? name}
@@ -260,22 +276,16 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
             {space?.phase ? <Chip size="small" variant="outlined" label={space.phase} /> : null}
           </Box>
         </Box>
-        {/* The whole current directory, as a store-only archive. */}
-        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
-          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-            <Button variant="outlined" onClick={() => setNewFolder(true)} data-od-id="dataspace-new-folder">
-              {t("ds.action.newFolder")}
-            </Button>
-            <Button variant="outlined" href={downloadHref(path)} data-od-id="dataspace-download-dir">
-              {t("ds.browse.downloadDir")}
-            </Button>
-          </Box>
-          <UploadPanel
-            namespace={namespace}
-            name={name}
-            path={path}
-            onUploaded={() => setRevision((count) => count + 1)}
-          />
+        {/* One row of actions: the three that change this directory, then the
+            one that hands the whole of it over as an archive. */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+          <Button variant="outlined" onClick={() => setNewFolder(true)} data-od-id="dataspace-new-folder">
+            {t("ds.action.newFolder")}
+          </Button>
+          <UploadButtons upload={upload} />
+          <Button variant="outlined" href={downloadHref(path)} sx={{ ml: 1 }} data-od-id="dataspace-download-dir">
+            {t("ds.browse.downloadDir")}
+          </Button>
         </Box>
       </Box>
 
@@ -300,6 +310,10 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
           );
         })}
       </Breadcrumbs>
+
+      {/* Feedback about this directory sits with the directory, not in the row
+          of controls above it. */}
+      <UploadReport upload={upload} />
 
       {loading ? (
         <Box sx={{ display: "flex", justifyContent: "center", p: 4 }}>
