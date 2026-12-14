@@ -249,3 +249,37 @@ describe("renaming one entry", () => {
     expect(result.body).toEqual({ code: "FILE_ALREADY_EXISTS", message: "taken" });
   });
 });
+
+describe("deleting one entry", () => {
+  it("names the entry and asks for the whole subtree when told to", async () => {
+    const calls = stubFetch([204]);
+
+    const result = await spaceWrites(NAMESPACE, NAME).remove("notes/old", true);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${BASE}/entry?path=notes%2Fold&recursive=true`);
+    expect(calls[0].init?.method).toBe("DELETE");
+    expect(calls[0].init?.body).toBeUndefined();
+    expect(result.ok).toBe(true);
+    expect(result.status).toBe(204);
+  });
+
+  it("says so when it is not a recursive delete", async () => {
+    const calls = stubFetch([204]);
+
+    await spaceWrites(NAMESPACE, NAME).remove("a.txt", false);
+
+    expect(calls[0].url).toBe(`${BASE}/entry?path=a.txt&recursive=false`);
+  });
+
+  it("hands back a refusal, partial or not, untouched", async () => {
+    // Partial is the service saying it removed something before failing, which
+    // is the caller's cue to re-read rather than trust what it has (design §8.2).
+    stubFetch([409]);
+
+    const result = await spaceWrites(NAMESPACE, NAME).remove("notes", true);
+
+    expect(result.status).toBe(409);
+    expect(result.body).toEqual({ code: "FILE_ALREADY_EXISTS", message: "taken" });
+  });
+});

@@ -44,6 +44,9 @@ export interface SpaceWrites {
   makeDirectories(paths: string[]): Promise<DirectoryResult>;
   /** Same directory, new name (design §10.2). */
   rename(path: string, newName: string): Promise<MutationResult>;
+  /** One entry — or, with `recursive`, everything under it. A refusal can carry
+   * `partial`: something was removed before it failed. */
+  remove(path: string, recursive: boolean): Promise<MutationResult>;
   /** Serial; a cancel stops the queue and keeps what was already sent. */
   upload(
     items: UploadItem[],
@@ -87,12 +90,11 @@ export function planDirectoryUpload(files: File[]): { directories: string[]; ite
 export function spaceWrites(namespace: string, name: string): SpaceWrites {
   const base = `/api/data-spaces/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
 
-  async function postJson(endpoint: string, payload: unknown): Promise<MutationResult> {
+  async function request(method: "POST" | "DELETE", url: string, payload?: string): Promise<MutationResult> {
     try {
-      const res = await apiFetch(`${base}${endpoint}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+      const res = await apiFetch(`${base}${url}`, {
+        method,
+        ...(payload === undefined ? {} : { headers: { "content-type": "application/json" }, body: payload }),
       });
       const body: unknown = await res.json().catch(() => ({}));
       return { ok: res.ok, status: res.status, body };
@@ -101,6 +103,8 @@ export function spaceWrites(namespace: string, name: string): SpaceWrites {
       return { ok: false, status: 0, body: null };
     }
   }
+
+  const postJson = (endpoint: string, payload: unknown) => request("POST", endpoint, JSON.stringify(payload));
 
   async function send(item: UploadItem, signal: AbortSignal): Promise<UploadOutcome | null> {
     try {
@@ -124,6 +128,10 @@ export function spaceWrites(namespace: string, name: string): SpaceWrites {
     createDirectory: (path) => postJson("/directories", { path }),
 
     rename: (path, newName) => postJson("/rename", { path, newName }),
+
+    // recursive is always spelled out: the service defaults it to false, and a
+    // request that means "just this one file" should not have to be read twice.
+    remove: (path, recursive) => request("DELETE", `/entry?path=${encodeURIComponent(path)}&recursive=${recursive}`),
 
     async makeDirectories(paths) {
       const result: DirectoryResult = { created: 0, failed: [] };

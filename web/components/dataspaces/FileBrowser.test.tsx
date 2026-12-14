@@ -263,11 +263,22 @@ describe("data space browser: uploading", () => {
   /** The whole page's fetch: the listing, plus the write routes with the answers
    * this case wants, every call recorded in the order it was made. An answer
    * not asked for gets the route's ordinary success. */
-  function stubPage(answers: { uploads?: Answer[]; directories?: Answer[]; renames?: Answer[] } = {}) {
+  function stubPage(
+    answers: {
+      uploads?: Answer[];
+      directories?: Answer[];
+      renames?: Answer[];
+      entries?: Answer[];
+      /** The directory as it is read back: the last answer repeats. */
+      listings?: Answer[];
+    } = {},
+  ) {
     const calls: Call[] = [];
     const uploads = [...(answers.uploads ?? [])];
     const directories = [...(answers.directories ?? [])];
     const renames = [...(answers.renames ?? [])];
+    const entries = [...(answers.entries ?? [])];
+    const listings = [...(answers.listings ?? [COMPLETE])];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
@@ -275,6 +286,8 @@ describe("data space browser: uploading", () => {
         if (url.includes("/directories")) return respond(directories.shift() ?? { status: 204, body: null });
         if (url.includes("/rename")) return respond(renames.shift() ?? { status: 204, body: null });
         if (url.includes("/uploads")) return respond(uploads.shift() ?? { status: 201, body: { path: "x", size: 8 } });
+        if (url.includes("/entry")) return respond(entries.shift() ?? { status: 204, body: null });
+        if (url.includes("/files")) return respond(listings.length > 1 ? listings.shift()! : listings[0]);
         return respond(COMPLETE);
       }),
     );
@@ -315,6 +328,16 @@ describe("data space browser: uploading", () => {
 
   /** A dialog's field or button, which the dialog portals onto the document. */
   const inDialog = (odId: string) => document.querySelector(`[data-od-id="${odId}"]`) as HTMLElement;
+
+  /** Every problem line the delete dialog is showing, joined: a partial delete
+   * says both that it failed and that the directory is already shorter. */
+  const problems = () =>
+    Array.from(document.querySelectorAll('[data-od-id="dataspace-delete-error"]'))
+      .map((node) => node.textContent)
+      .join(" ");
+
+  /** The recursion box, which is the input inside the dialog's labelled one. */
+  const recursiveBox = () => inDialog("dataspace-delete-recursive").querySelector("input") as HTMLInputElement;
 
   async function click(element: HTMLElement) {
     await act(async () => {
@@ -471,5 +494,74 @@ describe("data space browser: uploading", () => {
     // one, which is not this button's job and is not sent to be refused.
     expect(inDialog("dataspace-rename-error").textContent).toContain(zh["ds.rename.invalid"]);
     expect(writes(calls)).toHaveLength(0);
+  });
+
+  /** A directory next to a file, for the cases a directory's own rules need. */
+  const WITH_DIR: Answer = {
+    status: 200,
+    body: { path: ".", status: "complete", entries: [entry("test-a", { isDir: true, size: 0 }), entry("hello.txt")] },
+  };
+  const WITHOUT_DIR: Answer = { status: 200, body: { path: ".", status: "complete", entries: [entry("hello.txt")] } };
+
+  it("deletes a file after one confirmation, and re-reads the directory", async () => {
+    const calls = stubPage({ entries: [{ status: 204, body: null }] });
+    const container = await mount();
+
+    await click(container.querySelector('[data-od-id="file-delete-hello.txt"]') as HTMLElement);
+
+    // A file has nothing inside it to recurse into, so it is not offered.
+    expect(inDialog("dataspace-delete-recursive")).toBeNull();
+    await click(inDialog("dataspace-delete-submit"));
+
+    expect(writes(calls).map((call) => call.url)).toEqual([`${BASE}/entry?path=hello.txt&recursive=false`]);
+    expect(writes(calls)[0].method).toBe("DELETE");
+    expect(calls.filter((call) => call.url.includes("/files"))).toHaveLength(2);
+  });
+
+  it("deletes a directory and its contents only when the box is ticked", async () => {
+    const calls = stubPage({ listings: [WITH_DIR, WITHOUT_DIR], entries: [{ status: 204, body: null }] });
+    const container = await mount();
+
+    await click(container.querySelector('[data-od-id="file-delete-test-a"]') as HTMLElement);
+    await click(recursiveBox());
+    await click(inDialog("dataspace-delete-submit"));
+
+    expect(writes(calls).map((call) => call.url)).toEqual([`${BASE}/entry?path=test-a&recursive=true`]);
+    // The row is gone because the directory was read again, not because it was
+    // taken out of the one on screen.
+    expect(container.querySelector('[data-od-id="file-row-test-a"]')).toBeNull();
+  });
+
+  it("shows the refusal of a directory that still has something in it", async () => {
+    const calls = stubPage({
+      listings: [WITH_DIR],
+      entries: [{ status: 409, body: { code: "DIRECTORY_NOT_EMPTY", message: "not empty" } }],
+    });
+    const container = await mount();
+
+    await click(container.querySelector('[data-od-id="file-delete-test-a"]') as HTMLElement);
+    await click(inDialog("dataspace-delete-submit"));
+
+    expect(writes(calls).map((call) => call.url)).toEqual([`${BASE}/entry?path=test-a&recursive=false`]);
+    expect(problems()).toContain(zh["ds.fs.DIRECTORY_NOT_EMPTY"]);
+    expect(container.querySelector('[data-od-id="file-row-test-a"]')).not.toBeNull();
+  });
+
+  it("says a recursive delete may only have taken part of the directory", async () => {
+    const calls = stubPage({
+      listings: [WITH_DIR, WITHOUT_DIR],
+      entries: [{ status: 500, body: { code: "INTERNAL_ERROR", message: "the write failed", partial: true } }],
+    });
+    const container = await mount();
+
+    await click(container.querySelector('[data-od-id="file-delete-test-a"]') as HTMLElement);
+    await click(recursiveBox());
+    await click(inDialog("dataspace-delete-submit"));
+
+    // An answer that failed and a directory that is not what it was: the user is
+    // told both, and the listing is re-read because of the second.
+    expect(problems()).toContain(zh["ds.fs.INTERNAL_ERROR"]);
+    expect(problems()).toContain(zh["ds.delete.partial"]);
+    expect(calls.filter((call) => call.url.includes("/files"))).toHaveLength(2);
   });
 });

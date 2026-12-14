@@ -33,6 +33,7 @@ import { failureOf, failureText, type SpaceFailure } from "@/lib/dataspaces/fail
 import { formatAge, formatBytes } from "@/lib/dataspaces/format";
 import type { DataSpaceSummary, DataSpaceType, FileEntry, FileListing, ListingStatus } from "@/lib/dataspaces/types";
 
+import { DeleteDialog } from "./DeleteDialog";
 import { NewFolderDialog } from "./NewFolderDialog";
 import { PreviewDrawer } from "./PreviewDrawer";
 import { RenameDialog } from "./RenameDialog";
@@ -88,6 +89,8 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
   const [newFolder, setNewFolder] = useState(false);
   /** The entry a rename is open on: its space-relative path and its name. */
   const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
+  /** The entry a delete is open on; only a directory can hold anything. */
+  const [deleting, setDeleting] = useState<{ path: string; name: string; isDir: boolean } | null>(null);
 
   const base = `/api/data-spaces/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   const downloadHref = (target: string) => withBasePath(`${base}/download?path=${encodeURIComponent(target)}`);
@@ -223,6 +226,14 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
                     <Button size="small" onClick={() => setRenaming({ path: target, name: entry.name })} data-od-id={`file-rename-${entry.name}`}>
                       {t("ds.action.rename")}
                     </Button>
+                    <Button
+                      size="small"
+                      color="error"
+                      onClick={() => setDeleting({ path: target, name: entry.name, isDir: entry.isDir })}
+                      data-od-id={`file-delete-${entry.name}`}
+                    >
+                      {t("ds.action.delete")}
+                    </Button>
                   </TableCell>
                 </TableRow>
               );
@@ -353,6 +364,17 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
         currentName={renaming?.name ?? ""}
         onCancel={() => setRenaming(null)}
         onRenamed={() => setRevision((count) => count + 1)}
+      />
+
+      <DeleteDialog
+        open={deleting !== null}
+        namespace={namespace}
+        name={name}
+        entry={deleting?.path ?? ""}
+        entryName={deleting?.name ?? ""}
+        isDir={deleting?.isDir ?? false}
+        onCancel={() => setDeleting(null)}
+        onChanged={() => setRevision((count) => count + 1)}
       />
     </Box>
   );
