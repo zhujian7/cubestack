@@ -11,7 +11,7 @@ import { Box, Button, LinearProgress, List, ListItem, ListItemText, Typography }
 import { useRef, useState } from "react";
 
 import { failureOf, failureText } from "@/lib/dataspaces/failure";
-import { planDirectoryUpload, spaceUploads, type UploadOutcome } from "@/lib/dataspaces/mutations";
+import { planDirectoryUpload, spaceWrites, type UploadOutcome } from "@/lib/dataspaces/mutations";
 import { useI18n } from "@/lib/i18n";
 
 /** The space root, as the file service names it. */
@@ -60,7 +60,7 @@ export function UploadPanel({ namespace, name, path, onUploaded }: UploadPanelPr
     const plan = planDirectoryUpload(chosen);
     const under = (relative: string) => (path === ROOT ? relative : `${path}/${relative}`);
     const items = plan.items.map((item) => ({ file: item.file, path: under(item.path) }));
-    const run = spaceUploads(namespace, name);
+    const run = spaceWrites(namespace, name);
     const stopped = new AbortController();
     cancel.current = stopped;
 

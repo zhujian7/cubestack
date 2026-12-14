@@ -33,7 +33,9 @@ import { failureOf, failureText, type SpaceFailure } from "@/lib/dataspaces/fail
 import { formatAge, formatBytes } from "@/lib/dataspaces/format";
 import type { DataSpaceSummary, DataSpaceType, FileEntry, FileListing, ListingStatus } from "@/lib/dataspaces/types";
 
+import { NewFolderDialog } from "./NewFolderDialog";
 import { PreviewDrawer } from "./PreviewDrawer";
+import { RenameDialog } from "./RenameDialog";
 import { UploadPanel } from "./UploadPanel";
 
 /** The space root, as the file service names it. */
@@ -83,6 +85,9 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
   const [space, setSpace] = useState<DataSpaceSummary | null>(null);
   /** Bumped by a write that changed the directory, to re-read it. */
   const [revision, setRevision] = useState(0);
+  const [newFolder, setNewFolder] = useState(false);
+  /** The entry a rename is open on: its space-relative path and its name. */
+  const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
 
   const base = `/api/data-spaces/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   const downloadHref = (target: string) => withBasePath(`${base}/download?path=${encodeURIComponent(target)}`);
@@ -215,6 +220,9 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
                     <Button size="small" href={downloadHref(target)} data-od-id={`file-download-${entry.name}`}>
                       {t("ds.action.download")}
                     </Button>
+                    <Button size="small" onClick={() => setRenaming({ path: target, name: entry.name })} data-od-id={`file-rename-${entry.name}`}>
+                      {t("ds.action.rename")}
+                    </Button>
                   </TableCell>
                 </TableRow>
               );
@@ -243,9 +251,14 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
         </Box>
         {/* The whole current directory, as a store-only archive. */}
         <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
-          <Button variant="outlined" href={downloadHref(path)} data-od-id="dataspace-download-dir">
-            {t("ds.browse.downloadDir")}
-          </Button>
+          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+            <Button variant="outlined" onClick={() => setNewFolder(true)} data-od-id="dataspace-new-folder">
+              {t("ds.action.newFolder")}
+            </Button>
+            <Button variant="outlined" href={downloadHref(path)} data-od-id="dataspace-download-dir">
+              {t("ds.browse.downloadDir")}
+            </Button>
+          </Box>
           <UploadPanel
             namespace={namespace}
             name={name}
@@ -318,6 +331,28 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
         path={preview ?? ""}
         downloadHref={preview ? downloadHref(preview) : "#"}
         onClose={() => setPreview(null)}
+      />
+
+      <NewFolderDialog
+        open={newFolder}
+        namespace={namespace}
+        name={name}
+        path={path}
+        onCancel={() => setNewFolder(false)}
+        onCreated={() => setRevision((count) => count + 1)}
+      />
+
+      {/* Keyed by the entry: the field opens on that entry's name, which is a
+          prop, so the dialog has to be built again for each one. */}
+      <RenameDialog
+        key={renaming?.path ?? "closed"}
+        open={renaming !== null}
+        namespace={namespace}
+        name={name}
+        entry={renaming?.path ?? ""}
+        currentName={renaming?.name ?? ""}
+        onCancel={() => setRenaming(null)}
+        onRenamed={() => setRevision((count) => count + 1)}
       />
     </Box>
   );

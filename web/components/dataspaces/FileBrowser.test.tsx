@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,6 +73,9 @@ function stubApi(listing: Answer, preview: Answer = { status: 200, body: "hello"
 }
 
 describe("data space browser", () => {
+  /** What this case mounted, unmounted again in afterEach. */
+  const roots: Root[] = [];
+
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem("cubestack-locale", "zh-CN");
@@ -82,6 +85,12 @@ describe("data space browser", () => {
   });
 
   afterEach(() => {
+    // Unmount before the DOM goes: a dialog or drawer still on screen holds a
+    // portal of its own, and clearing the body first leaves React unable to
+    // remove it — a failure that surfaces in whichever case runs next.
+    act(() => {
+      roots.splice(0).forEach((root) => root.unmount());
+    });
     vi.unstubAllGlobals();
     document.body.innerHTML = "";
   });
@@ -91,6 +100,7 @@ describe("data space browser", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
+    roots.push(root);
     act(() => {
       root.render(createElement(FileBrowser, { namespace: "research-a", name: "data-7c91f2" }));
     });
@@ -220,6 +230,9 @@ describe("data space browser", () => {
 });
 
 describe("data space browser: uploading", () => {
+  /** What this case mounted, unmounted again in afterEach. */
+  const roots: Root[] = [];
+
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem("cubestack-locale", "zh-CN");
@@ -229,6 +242,12 @@ describe("data space browser: uploading", () => {
   });
 
   afterEach(() => {
+    // Unmount before the DOM goes: a dialog or drawer still on screen holds a
+    // portal of its own, and clearing the body first leaves React unable to
+    // remove it — a failure that surfaces in whichever case runs next.
+    act(() => {
+      roots.splice(0).forEach((root) => root.unmount());
+    });
     vi.unstubAllGlobals();
     document.body.innerHTML = "";
   });
@@ -242,16 +261,20 @@ describe("data space browser: uploading", () => {
   }
 
   /** The whole page's fetch: the listing, plus the write routes with the answers
-   * this case wants, every call recorded in the order it was made. */
-  function stubPage(uploads: Answer[] = [], directories: Answer[] = []) {
+   * this case wants, every call recorded in the order it was made. An answer
+   * not asked for gets the route's ordinary success. */
+  function stubPage(answers: { uploads?: Answer[]; directories?: Answer[]; renames?: Answer[] } = {}) {
     const calls: Call[] = [];
-    const queued = { uploads: [...uploads], directories: [...directories] };
+    const uploads = [...(answers.uploads ?? [])];
+    const directories = [...(answers.directories ?? [])];
+    const renames = [...(answers.renames ?? [])];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
         calls.push({ url, method: init?.method ?? "GET", body: init?.body });
-        if (url.includes("/directories")) return respond(queued.directories.shift() ?? { status: 204, body: null });
-        if (url.includes("/uploads")) return respond(queued.uploads.shift() ?? { status: 201, body: { path: "x", size: 8 } });
+        if (url.includes("/directories")) return respond(directories.shift() ?? { status: 204, body: null });
+        if (url.includes("/rename")) return respond(renames.shift() ?? { status: 204, body: null });
+        if (url.includes("/uploads")) return respond(uploads.shift() ?? { status: 201, body: { path: "x", size: 8 } });
         return respond(COMPLETE);
       }),
     );
@@ -262,6 +285,7 @@ describe("data space browser: uploading", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
+    roots.push(root);
     act(() => {
       root.render(createElement(FileBrowser, { namespace: "research-a", name: "data-7c91f2" }));
     });
@@ -279,11 +303,31 @@ describe("data space browser: uploading", () => {
     await act(async () => {});
   }
 
+  /** Typing into a field: the native setter, then the event React listens for —
+   * writing `.value` alone would leave React's state on the old string. */
+  async function type(input: HTMLInputElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  /** A dialog's field or button, which the dialog portals onto the document. */
+  const inDialog = (odId: string) => document.querySelector(`[data-od-id="${odId}"]`) as HTMLElement;
+
+  async function click(element: HTMLElement) {
+    await act(async () => {
+      element.click();
+    });
+    await act(async () => {});
+  }
+
   const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
   const result = (container: HTMLElement) => container.querySelector('[data-od-id="dataspace-upload-result"]')!.textContent;
 
   it("uploads a picked file into the directory on screen, then re-reads it", async () => {
-    const calls = stubPage([{ status: 201, body: { path: "hello.txt", size: 5 } }]);
+    const calls = stubPage({ uploads: [{ status: 201, body: { path: "hello.txt", size: 5 } }] });
     const container = await mount();
 
     await pick(container, "dataspace-upload-input", [new File(["hello"], "hello.txt")]);
@@ -298,10 +342,12 @@ describe("data space browser: uploading", () => {
   });
 
   it("names the file the service refused, and keeps the ones that got through", async () => {
-    stubPage([
-      { status: 201, body: { path: "a.txt", size: 1 } },
-      { status: 409, body: { code: "FILE_ALREADY_EXISTS", message: "taken" } },
-    ]);
+    stubPage({
+      uploads: [
+        { status: 201, body: { path: "a.txt", size: 1 } },
+        { status: 409, body: { code: "FILE_ALREADY_EXISTS", message: "taken" } },
+      ],
+    });
     const container = await mount();
 
     await pick(container, "dataspace-upload-input", [new File(["a"], "a.txt"), new File(["b"], "b.txt")]);
@@ -315,7 +361,10 @@ describe("data space browser: uploading", () => {
   });
 
   it("makes a picked directory's parents before the files inside it", async () => {
-    const calls = stubPage([{ status: 201, body: { path: "test-a/sub/a.txt", size: 5 } }], [{ status: 204, body: null }]);
+    const calls = stubPage({
+      uploads: [{ status: 201, body: { path: "test-a/sub/a.txt", size: 5 } }],
+      directories: [{ status: 204, body: null }],
+    });
     const container = await mount();
     const nested = new File(["a"], "a.txt");
     Object.defineProperty(nested, "webkitRelativePath", { value: "test-a/sub/a.txt" });
@@ -367,5 +416,60 @@ describe("data space browser: uploading", () => {
     expect(calls.filter((call) => call.url.includes("/uploads"))).toHaveLength(1);
     expect(result(container)).toContain(filled("ds.upload.counts", { ok: 0, failed: 0, pending: 2 }));
     expect(container.querySelector('[data-od-id="dataspace-upload-failures"]')).toBeNull();
+  });
+
+  it("makes a directory under the one on screen, and re-reads it", async () => {
+    const calls = stubPage({ directories: [{ status: 204, body: null }] });
+    const container = await mount();
+
+    await click(container.querySelector('[data-od-id="dataspace-new-folder"]') as HTMLElement);
+    await type(inDialog("dataspace-folder-name") as HTMLInputElement, "notes");
+    await click(inDialog("dataspace-folder-submit"));
+
+    expect(writes(calls).map((call) => call.url)).toEqual([`${BASE}/directories`]);
+    expect(JSON.parse(String(writes(calls)[0].body))).toEqual({ path: "notes" });
+    // The new directory is shown because the listing was re-read, not assumed.
+    expect(calls.filter((call) => call.url.includes("/files"))).toHaveLength(2);
+  });
+
+  it("says why a directory could not be made, and stays open to be corrected", async () => {
+    stubPage({ directories: [{ status: 409, body: { code: "NOT_A_DIRECTORY", message: "a file holds that name" } }] });
+    const container = await mount();
+
+    await click(container.querySelector('[data-od-id="dataspace-new-folder"]') as HTMLElement);
+    await type(inDialog("dataspace-folder-name") as HTMLInputElement, "notes.txt");
+    await click(inDialog("dataspace-folder-submit"));
+
+    expect(inDialog("dataspace-folder-error").textContent).toContain(zh["ds.fs.NOT_A_DIRECTORY"]);
+    expect(inDialog("dataspace-folder-name")).not.toBeNull();
+  });
+
+  it("renames an entry in its own directory, and re-reads the list", async () => {
+    const calls = stubPage({ renames: [{ status: 204, body: null }] });
+    const container = await mount();
+
+    await click(container.querySelector('[data-od-id="file-rename-hello.txt"]') as HTMLElement);
+    // The dialog opens on the name it has, so a small change is a small edit.
+    expect((inDialog("dataspace-rename-name") as HTMLInputElement).value).toBe("hello.txt");
+    await type(inDialog("dataspace-rename-name") as HTMLInputElement, "hello-v2.txt");
+    await click(inDialog("dataspace-rename-submit"));
+
+    expect(writes(calls).map((call) => call.url)).toEqual([`${BASE}/rename`]);
+    expect(JSON.parse(String(writes(calls)[0].body))).toEqual({ path: "hello.txt", newName: "hello-v2.txt" });
+    expect(calls.filter((call) => call.url.includes("/files"))).toHaveLength(2);
+  });
+
+  it("refuses a name with a slash in it before asking the service for anything", async () => {
+    const calls = stubPage();
+    const container = await mount();
+
+    await click(container.querySelector('[data-od-id="file-rename-hello.txt"]') as HTMLElement);
+    await type(inDialog("dataspace-rename-name") as HTMLInputElement, "sub/hello.txt");
+    await click(inDialog("dataspace-rename-submit"));
+
+    // A rename moves an entry within its own directory: a slash names another
+    // one, which is not this button's job and is not sent to be refused.
+    expect(inDialog("dataspace-rename-error").textContent).toContain(zh["ds.rename.invalid"]);
+    expect(writes(calls)).toHaveLength(0);
   });
 });

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BASE_PATH } from "@/lib/base-path";
 
-import { planDirectoryUpload, spaceUploads } from "./mutations";
+import { planDirectoryUpload, spaceWrites } from "./mutations";
 
 const NAMESPACE = "research-a";
 const NAME = "data-7c91f2";
@@ -84,7 +84,7 @@ describe("running an upload", () => {
     const queue = items(["test-a/a.txt", "test-a/b.txt"]);
     const seen: Array<[number, number, string]> = [];
 
-    const outcomes = await spaceUploads(NAMESPACE, NAME).upload(
+    const outcomes = await spaceWrites(NAMESPACE, NAME).upload(
       queue,
       (done, total, current) => seen.push([done, total, current]),
       new AbortController().signal,
@@ -105,7 +105,7 @@ describe("running an upload", () => {
   it("keeps going after a file the service refuses", async () => {
     const calls = stubFetch([201, 409, 201]);
 
-    const outcomes = await spaceUploads(NAMESPACE, NAME).upload(items(["a.txt", "b.txt", "c.txt"]), () => {}, new AbortController().signal);
+    const outcomes = await spaceWrites(NAMESPACE, NAME).upload(items(["a.txt", "b.txt", "c.txt"]), () => {}, new AbortController().signal);
 
     expect(calls).toHaveLength(3);
     expect(outcomes.map((outcome) => outcome.ok)).toEqual([true, false, true]);
@@ -116,7 +116,7 @@ describe("running an upload", () => {
   it("treats a request that never arrived as that file's failure, not the queue's", async () => {
     const calls = stubFetch([201, "network", 201]);
 
-    const outcomes = await spaceUploads(NAMESPACE, NAME).upload(items(["a.txt", "b.txt", "c.txt"]), () => {}, new AbortController().signal);
+    const outcomes = await spaceWrites(NAMESPACE, NAME).upload(items(["a.txt", "b.txt", "c.txt"]), () => {}, new AbortController().signal);
 
     expect(calls).toHaveLength(3);
     expect(outcomes.map((outcome) => outcome.status)).toEqual([201, 0, 201]);
@@ -129,7 +129,7 @@ describe("running an upload", () => {
       if (index === 1) controller.abort();
     });
 
-    const outcomes = await spaceUploads(NAMESPACE, NAME).upload(
+    const outcomes = await spaceWrites(NAMESPACE, NAME).upload(
       items(["a.txt", "b.txt", "c.txt"]),
       () => {},
       controller.signal,
@@ -146,7 +146,7 @@ describe("running an upload", () => {
     const controller = new AbortController();
     controller.abort();
 
-    const outcomes = await spaceUploads(NAMESPACE, NAME).upload(items(["a.txt"]), () => {}, controller.signal);
+    const outcomes = await spaceWrites(NAMESPACE, NAME).upload(items(["a.txt"]), () => {}, controller.signal);
 
     expect(calls).toHaveLength(0);
     expect(outcomes).toEqual([]);
@@ -157,7 +157,7 @@ describe("making the directories first", () => {
   it("makes them shallowest first, however the caller ordered them", async () => {
     const calls = stubFetch([204, 204]);
 
-    const result = await spaceUploads(NAMESPACE, NAME).makeDirectories(["test-a/sub", "test-a"]);
+    const result = await spaceWrites(NAMESPACE, NAME).makeDirectories(["test-a/sub", "test-a"]);
 
     expect(calls.map((call) => call.url)).toEqual([`${BASE}/directories`, `${BASE}/directories`]);
     expect(calls.map((call) => JSON.parse(String(call.init?.body)).path)).toEqual(["test-a", "test-a/sub"]);
@@ -168,7 +168,7 @@ describe("making the directories first", () => {
   it("asks once for a directory many files named", async () => {
     const calls = stubFetch([204, 204]);
 
-    await spaceUploads(NAMESPACE, NAME).makeDirectories(["d", "d/e", "d"]);
+    await spaceWrites(NAMESPACE, NAME).makeDirectories(["d", "d/e", "d"]);
 
     expect(calls).toHaveLength(2);
     expect(calls.map((call) => JSON.parse(String(call.init?.body)).path)).toEqual(["d", "d/e"]);
@@ -177,7 +177,7 @@ describe("making the directories first", () => {
   it("reports the directories it could not make and still asks for the rest", async () => {
     const calls = stubFetch([409, 204]);
 
-    const result = await spaceUploads(NAMESPACE, NAME).makeDirectories(["a", "b"]);
+    const result = await spaceWrites(NAMESPACE, NAME).makeDirectories(["a", "b"]);
 
     expect(calls).toHaveLength(2);
     expect(result).toEqual({ created: 1, failed: ["a"] });
@@ -186,9 +186,66 @@ describe("making the directories first", () => {
   it("counts a directory it never managed to ask about as not made", async () => {
     const calls = stubFetch(["network"]);
 
-    const result = await spaceUploads(NAMESPACE, NAME).makeDirectories(["a"]);
+    const result = await spaceWrites(NAMESPACE, NAME).makeDirectories(["a"]);
 
     expect(calls).toHaveLength(1);
     expect(result).toEqual({ created: 0, failed: ["a"] });
+  });
+});
+
+describe("one directory at a time", () => {
+  it("posts the path of the directory to make", async () => {
+    const calls = stubFetch([204]);
+
+    const result = await spaceWrites(NAMESPACE, NAME).createDirectory("notes");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${BASE}/directories`);
+    expect(calls[0].init?.method).toBe("POST");
+    expect(calls[0].init?.headers).toEqual({ "content-type": "application/json" });
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ path: "notes" });
+    expect(result.ok).toBe(true);
+    expect(result.status).toBe(204);
+  });
+
+  it("hands the service's refusal back untouched", async () => {
+    stubFetch([409]);
+
+    const result = await spaceWrites(NAMESPACE, NAME).createDirectory("notes");
+
+    expect(result.ok).toBe(false);
+    expect(result.status).toBe(409);
+    expect(result.body).toEqual({ code: "FILE_ALREADY_EXISTS", message: "taken" });
+  });
+
+  it("reports a request that never arrived as a failure with nothing to read", async () => {
+    stubFetch(["network"]);
+
+    const result = await spaceWrites(NAMESPACE, NAME).createDirectory("notes");
+
+    expect(result).toEqual({ ok: false, status: 0, body: null });
+  });
+});
+
+describe("renaming one entry", () => {
+  it("posts the path and the name it should have", async () => {
+    const calls = stubFetch([204]);
+
+    const result = await spaceWrites(NAMESPACE, NAME).rename("notes/hello.txt", "hello-v2.txt");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${BASE}/rename`);
+    expect(calls[0].init?.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ path: "notes/hello.txt", newName: "hello-v2.txt" });
+    expect(result.ok).toBe(true);
+  });
+
+  it("hands back the refusal of a name that is already taken", async () => {
+    stubFetch([409]);
+
+    const result = await spaceWrites(NAMESPACE, NAME).rename("a.txt", "b.txt");
+
+    expect(result.status).toBe(409);
+    expect(result.body).toEqual({ code: "FILE_ALREADY_EXISTS", message: "taken" });
   });
 });

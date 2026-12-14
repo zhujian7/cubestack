@@ -1,5 +1,5 @@
-// The browser's half of the write path: planning a directory upload, and
-// running it one file at a time.
+// The browser's half of the write path: one place that knows the write routes,
+// planning a directory upload, and running it one file at a time.
 //
 // Everything here addresses the console's own routes (lib/base-path), never the
 // file service — the BFF is the only side that knows the claim's UID. Serial by
@@ -15,13 +15,19 @@ export interface UploadItem {
   readonly path: string;
 }
 
-/** What became of one file. `body` is the refusal as it arrived, so the caller
- * can read the file service's own code off it. */
-export interface UploadOutcome {
-  path: string;
+/** One request's outcome, as the console renders it: the status it answered
+ * with and the body it carried — the file service's `{code}` or the BFF's
+ * `{error}` — so the caller can read a sentence off either. */
+export interface MutationResult {
   ok: boolean;
+  /** 0 when nothing answered at all: there is no code to render then. */
   status: number;
   body: unknown;
+}
+
+/** What became of one file. */
+export interface UploadOutcome extends MutationResult {
+  path: string;
 }
 
 export interface DirectoryResult {
@@ -31,9 +37,13 @@ export interface DirectoryResult {
   failed: string[];
 }
 
-export interface UploadRun {
+export interface SpaceWrites {
+  /** One level per call; an existing directory is not a conflict. */
+  createDirectory(path: string): Promise<MutationResult>;
   /** One level per call, parents before children. */
   makeDirectories(paths: string[]): Promise<DirectoryResult>;
+  /** Same directory, new name (design §10.2). */
+  rename(path: string, newName: string): Promise<MutationResult>;
   /** Serial; a cancel stops the queue and keeps what was already sent. */
   upload(
     items: UploadItem[],
@@ -74,8 +84,23 @@ export function planDirectoryUpload(files: File[]): { directories: string[]; ite
 }
 
 /** The write calls this page makes on one space. */
-export function spaceUploads(namespace: string, name: string): UploadRun {
+export function spaceWrites(namespace: string, name: string): SpaceWrites {
   const base = `/api/data-spaces/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+
+  async function postJson(endpoint: string, payload: unknown): Promise<MutationResult> {
+    try {
+      const res = await apiFetch(`${base}${endpoint}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body: unknown = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, body };
+    } catch {
+      // Nothing answered, so there is no code to look a sentence up by.
+      return { ok: false, status: 0, body: null };
+    }
+  }
 
   async function send(item: UploadItem, signal: AbortSignal): Promise<UploadOutcome | null> {
     try {
@@ -96,17 +121,17 @@ export function spaceUploads(namespace: string, name: string): UploadRun {
   }
 
   return {
+    createDirectory: (path) => postJson("/directories", { path }),
+
+    rename: (path, newName) => postJson("/rename", { path, newName }),
+
     async makeDirectories(paths) {
       const result: DirectoryResult = { created: 0, failed: [] };
       for (const path of [...new Set(paths)].sort(byDepth)) {
         // A directory that could not be asked for is one that will not exist,
         // and the files under it are about to say so anyway.
-        const res = await apiFetch(`${base}/directories`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ path }),
-        }).catch(() => null);
-        if (res?.ok) result.created += 1;
+        const res = await postJson("/directories", { path });
+        if (res.ok) result.created += 1;
         else result.failed.push(path);
       }
       return result;
