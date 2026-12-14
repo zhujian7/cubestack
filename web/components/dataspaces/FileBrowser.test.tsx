@@ -4,11 +4,18 @@ import { act } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BASE_PATH } from "@/lib/base-path";
+import type { MessageKey } from "@/lib/i18n";
 import { dictionaries } from "@/lib/i18n/dictionaries";
 
 import { FileBrowser } from "./FileBrowser";
 
 const zh = dictionaries["zh-CN"];
+
+/** A dictionary sentence with its placeholders filled, the way a component
+ * renders it — so a case can assert the sentence without repeating it. */
+function filled(key: MessageKey, params: Record<string, string | number>): string {
+  return zh[key].replace(/\{(\w+)\}/g, (match, name: string) => (name in params ? String(params[name]) : match));
+}
 const PATHNAME = "/data-spaces/research-a/data-7c91f2";
 
 /** The search string the component reads, per case. */
@@ -209,5 +216,156 @@ describe("data space browser", () => {
     expect(crumbs.map((a) => a.getAttribute("href"))).toEqual([PATHNAME]);
     expect(container.querySelector('[data-od-id="dataspace-breadcrumb"]')!.textContent).toContain("test-a");
     expect(container.querySelector('[data-od-id="file-row-notes.md"]')).not.toBeNull();
+  });
+});
+
+describe("data space browser: uploading", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("cubestack-locale", "zh-CN");
+    document.documentElement.dataset.locale = "zh-CN";
+    nav.search = "";
+    (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+  });
+
+  const BASE = `${BASE_PATH}/api/data-spaces/research-a/data-7c91f2`;
+
+  interface Call {
+    url: string;
+    method: string;
+    body: unknown;
+  }
+
+  /** The whole page's fetch: the listing, plus the write routes with the answers
+   * this case wants, every call recorded in the order it was made. */
+  function stubPage(uploads: Answer[] = [], directories: Answer[] = []) {
+    const calls: Call[] = [];
+    const queued = { uploads: [...uploads], directories: [...directories] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, method: init?.method ?? "GET", body: init?.body });
+        if (url.includes("/directories")) return respond(queued.directories.shift() ?? { status: 204, body: null });
+        if (url.includes("/uploads")) return respond(queued.uploads.shift() ?? { status: 201, body: { path: "x", size: 8 } });
+        return respond(COMPLETE);
+      }),
+    );
+    return calls;
+  }
+
+  async function mount() {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() => {
+      root.render(createElement(FileBrowser, { namespace: "research-a", name: "data-7c91f2" }));
+    });
+    await act(async () => {});
+    return container;
+  }
+
+  /** What a picker hands its input, and the event that follows. */
+  async function pick(container: HTMLElement, odId: string, files: File[]) {
+    const input = container.querySelector(`[data-od-id="${odId}"]`) as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: files, configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {});
+  }
+
+  const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
+  const result = (container: HTMLElement) => container.querySelector('[data-od-id="dataspace-upload-result"]')!.textContent;
+
+  it("uploads a picked file into the directory on screen, then re-reads it", async () => {
+    const calls = stubPage([{ status: 201, body: { path: "hello.txt", size: 5 } }]);
+    const container = await mount();
+
+    await pick(container, "dataspace-upload-input", [new File(["hello"], "hello.txt")]);
+
+    expect(writes(calls).map((call) => call.url)).toEqual([`${BASE}/uploads?path=hello.txt`]);
+    // The browser's own File is the body: neither hop has to buffer it.
+    expect(writes(calls)[0].body).toBeInstanceOf(File);
+    // The directory is re-read rather than patched, and the panel counts the
+    // batch it actually saw.
+    expect(calls.filter((call) => call.url.includes("/files"))).toHaveLength(2);
+    expect(result(container)).toContain(filled("ds.upload.counts", { ok: 1, failed: 0, pending: 0 }));
+  });
+
+  it("names the file the service refused, and keeps the ones that got through", async () => {
+    stubPage([
+      { status: 201, body: { path: "a.txt", size: 1 } },
+      { status: 409, body: { code: "FILE_ALREADY_EXISTS", message: "taken" } },
+    ]);
+    const container = await mount();
+
+    await pick(container, "dataspace-upload-input", [new File(["a"], "a.txt"), new File(["b"], "b.txt")]);
+
+    // The service's code, in the reader's own language, next to the file's path.
+    const failures = container.querySelector('[data-od-id="dataspace-upload-failures"]')!;
+    expect(failures.textContent).toContain("b.txt");
+    expect(failures.textContent).toContain(zh["ds.fs.FILE_ALREADY_EXISTS"]);
+    expect(failures.textContent).not.toContain("a.txt");
+    expect(result(container)).toContain(filled("ds.upload.counts", { ok: 1, failed: 1, pending: 0 }));
+  });
+
+  it("makes a picked directory's parents before the files inside it", async () => {
+    const calls = stubPage([{ status: 201, body: { path: "test-a/sub/a.txt", size: 5 } }], [{ status: 204, body: null }]);
+    const container = await mount();
+    const nested = new File(["a"], "a.txt");
+    Object.defineProperty(nested, "webkitRelativePath", { value: "test-a/sub/a.txt" });
+
+    await pick(container, "dataspace-upload-dir-input", [nested]);
+
+    expect(writes(calls).map((call) => call.url)).toEqual([
+      `${BASE}/directories`,
+      `${BASE}/directories`,
+      `${BASE}/uploads?path=test-a%2Fsub%2Fa.txt`,
+    ]);
+    expect(writes(calls).slice(0, 2).map((call) => JSON.parse(String(call.body)).path)).toEqual(["test-a", "test-a/sub"]);
+  });
+
+  it("lands a file in the directory the browser is showing, not at the root", async () => {
+    nav.search = "path=test-a";
+    const calls = stubPage();
+    const container = await mount();
+
+    await pick(container, "dataspace-upload-input", [new File(["a"], "a.txt")]);
+
+    expect(writes(calls).map((call) => call.url)).toEqual([`${BASE}/uploads?path=test-a%2Fa.txt`]);
+  });
+
+  it("stops at a cancel, counting the files it never sent", async () => {
+    const calls: Call[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, method: init?.method ?? "GET", body: init?.body });
+        if (!url.includes("/uploads")) return respond(COMPLETE);
+        // The first file's request hangs until the cancel cuts it off, which is
+        // what a real one does when its signal aborts.
+        return await new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+        });
+      }),
+    );
+    const container = await mount();
+
+    await pick(container, "dataspace-upload-input", [new File(["a"], "a.txt"), new File(["b"], "b.txt")]);
+    await act(async () => {
+      (container.querySelector('[data-od-id="dataspace-upload-cancel"]') as HTMLElement).click();
+    });
+    await act(async () => {});
+
+    // The second file is never asked for, and nothing is blamed on either: a
+    // file that was not sent has no failure sentence.
+    expect(calls.filter((call) => call.url.includes("/uploads"))).toHaveLength(1);
+    expect(result(container)).toContain(filled("ds.upload.counts", { ok: 0, failed: 0, pending: 2 }));
+    expect(container.querySelector('[data-od-id="dataspace-upload-failures"]')).toBeNull();
   });
 });

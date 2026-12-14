@@ -34,6 +34,7 @@ import { formatAge, formatBytes } from "@/lib/dataspaces/format";
 import type { DataSpaceSummary, DataSpaceType, FileEntry, FileListing, ListingStatus } from "@/lib/dataspaces/types";
 
 import { PreviewDrawer } from "./PreviewDrawer";
+import { UploadPanel } from "./UploadPanel";
 
 /** The space root, as the file service names it. */
 const ROOT = ".";
@@ -80,6 +81,8 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [space, setSpace] = useState<DataSpaceSummary | null>(null);
+  /** Bumped by a write that changed the directory, to re-read it. */
+  const [revision, setRevision] = useState(0);
 
   const base = `/api/data-spaces/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   const downloadHref = (target: string) => withBasePath(`${base}/download?path=${encodeURIComponent(target)}`);
@@ -133,7 +136,7 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
     return () => {
       cancelled = true;
     };
-  }, [path, fetchPage]);
+  }, [path, fetchPage, revision]);
 
   const loadMore = async () => {
     if (!listing?.ok || !listing.cursor) return;
@@ -239,9 +242,17 @@ export function FileBrowser({ namespace, name }: FileBrowserProps) {
           </Box>
         </Box>
         {/* The whole current directory, as a store-only archive. */}
-        <Button variant="outlined" href={downloadHref(path)} data-od-id="dataspace-download-dir">
-          {t("ds.browse.downloadDir")}
-        </Button>
+        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
+          <Button variant="outlined" href={downloadHref(path)} data-od-id="dataspace-download-dir">
+            {t("ds.browse.downloadDir")}
+          </Button>
+          <UploadPanel
+            namespace={namespace}
+            name={name}
+            path={path}
+            onUploaded={() => setRevision((count) => count + 1)}
+          />
+        </Box>
       </Box>
 
       <Breadcrumbs separator="/" data-od-id="dataspace-breadcrumb">
