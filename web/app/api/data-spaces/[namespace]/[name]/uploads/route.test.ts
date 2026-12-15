@@ -18,7 +18,7 @@ const ctx = (namespace: string, name: string) => ({ params: Promise.resolve({ na
 // The console encodes the path, and the BFF forwards the query exactly as it
 // arrived rather than re-encoding what the page already decided.
 const URL = "http://localhost/api/data-spaces/research-a/data-7c91f2/uploads?path=notes%2Fhello.txt";
-const SERVICE = "http://cubestack-file-api.cubestack-system.svc";
+const SERVICE = "http://cubestack-api.cubestack-system.svc";
 
 function claim(labels: Record<string, string> = { "ai.cubestack.io/data-space": "true" }) {
   return { metadata: { name: "data-7c91f2", namespace: "research-a", uid: "uid-1", labels } };

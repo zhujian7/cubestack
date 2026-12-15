@@ -16,7 +16,7 @@ import { DELETE } from "./route";
 
 const ctx = (namespace: string, name: string) => ({ params: Promise.resolve({ namespace, name }) });
 const URL = "http://localhost/api/data-spaces/research-a/data-7c91f2/entry?path=notes&recursive=true";
-const SERVICE = "http://cubestack-file-api.cubestack-system.svc";
+const SERVICE = "http://cubestack-api.cubestack-system.svc";
 
 function managed() {
   return { metadata: { name: "data-7c91f2", namespace: "research-a", uid: "uid-1", labels: { "ai.cubestack.io/data-space": "true" } } };

@@ -16,7 +16,7 @@ import { POST } from "./route";
 
 const ctx = (namespace: string, name: string) => ({ params: Promise.resolve({ namespace, name }) });
 const URL = "http://localhost/api/data-spaces/research-a/data-7c91f2/directories";
-const SERVICE = "http://cubestack-file-api.cubestack-system.svc";
+const SERVICE = "http://cubestack-api.cubestack-system.svc";
 
 function callArgs(fetch_: ReturnType<typeof vi.fn>, index = 0) {
   return fetch_.mock.calls[index] as unknown as [string, RequestInit];

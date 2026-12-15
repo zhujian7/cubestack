@@ -91,7 +91,7 @@ namespace: cubestack-system
 operatorNamespace: ""
 # Agent API base (empty = http://cubepilot-api.<operatorNamespace>.svc:8080).
 agentApiUrl: ""
-# Data-space file service (empty = http://cubestack-file-api.<namespace>.svc).
+# Data-space file service (empty = http://cubestack-api.<namespace>.svc).
 fileApiUrl: ""
 gateway:
   url: ""

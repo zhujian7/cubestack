@@ -18,7 +18,7 @@ import { GET } from "./route";
 
 const ctx = (namespace: string, name: string) => ({ params: Promise.resolve({ namespace, name }) });
 const URL = "http://localhost/api/data-spaces/research-a/data-7c91f2/files?path=notes.txt&limit=50";
-const SERVICE = "http://cubestack-file-api.cubestack-system.svc";
+const SERVICE = "http://cubestack-api.cubestack-system.svc";
 
 function claim(labels: Record<string, string> = { "ai.cubestack.io/data-space": "true" }) {
   return { metadata: { name: "data-7c91f2", namespace: "research-a", uid: "uid-1", labels } };
