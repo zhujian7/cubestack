@@ -71,6 +71,12 @@ spec:
         # Bind the standalone Next.js server to all interfaces.
         - name: HOSTNAME
           value: "0.0.0.0"
+        # Used by the BFF to derive the in-cluster cubestack-api Service FQDN
+        # when CUBESTACK_FILE_API_URL is unset.
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         # Point the portal at the namespace where the chart creates the
         # cubestack-htpasswd Secret (the app's built-in default is
         # cubestack-system, which may differ from .Values.namespace).
@@ -124,10 +130,11 @@ spec:
         - name: CUBESTACK_PILOT_URL
           value: {{ .Values.agentApiUrl | quote }}
         {{- end }}
-        # The data-space file service. Empty falls back to the Service the
-        # component's own chart creates in the portal's namespace.
+        {{- if .Values.fileApiUrl }}
+        # Optional override for the data-space file service base URL.
         - name: CUBESTACK_FILE_API_URL
-          value: {{ .Values.fileApiUrl | default (printf "http://cubestack-api.%s.svc" .Values.namespace) | quote }}
+          value: {{ .Values.fileApiUrl | quote }}
+        {{- end }}
         {{- if .Values.gateway.url }}
         # AI Gateway base (model catalog / playground chat).
         - name: CUBESTACK_GATEWAT_URL

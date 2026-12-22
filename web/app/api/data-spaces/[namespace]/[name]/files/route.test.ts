@@ -39,6 +39,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   delete process.env.CUBESTACK_FILE_API_URL;
+  delete process.env.POD_NAMESPACE;
 });
 
 describe("GET /api/data-spaces/<namespace>/<name>/files", () => {
@@ -109,6 +110,20 @@ describe("GET /api/data-spaces/<namespace>/<name>/files", () => {
     const res = await GET(await authedRequest({ method: "GET" }, URL), ctx("research-a", "data-7c91f2"));
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "fileServiceUnavailable" });
+  });
+
+  it("derives the file service FQDN from POD_NAMESPACE when no override is set", async () => {
+    process.env.POD_NAMESPACE = "cubestack-system";
+    readNamespacedPersistentVolumeClaim.mockResolvedValue(claim());
+    const fetch_ = vi.fn(async () => upstream(JSON.stringify({ path: "notes.txt", entries: [], status: "complete" })));
+    vi.stubGlobal("fetch", fetch_);
+
+    const res = await GET(await authedRequest({ method: "GET" }, URL), ctx("research-a", "data-7c91f2"));
+
+    expect(fetch_).toHaveBeenCalledTimes(1);
+    const [target] = callArgs(fetch_);
+    expect(target).toBe(`${SERVICE}/internal/v1/namespaces/research-a/pvcs/data-7c91f2/files?path=notes.txt&limit=50`);
+    expect(res.status).toBe(200);
   });
 
   it("states that it has no file service, rather than answering an empty listing", async () => {

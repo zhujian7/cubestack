@@ -36,6 +36,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   delete process.env.CUBESTACK_FILE_API_URL;
+  delete process.env.POD_NAMESPACE;
 });
 
 describe("POST /api/data-spaces/<namespace>/<name>/uploads", () => {

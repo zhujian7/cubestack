@@ -12,17 +12,23 @@ import { getCoreClient, isNotFound } from "@/lib/kubernetes";
 import { isDataSpace, type DataSpaceClaim } from "./meta";
 import type { ValidationFailure } from "./validate";
 
-/** Where the file service answers. Set by the chart; absent or empty means this
- * deployment has no file service, which the console shows as a state rather
- * than a broken page. */
+/** Optional override; absent falls back to the in-cluster Service below. */
 export const FILE_API_URL_ENV = "CUBESTACK_FILE_API_URL";
+/** Pod namespace injected by the chart via the downward API. */
+export const POD_NAMESPACE_ENV = "POD_NAMESPACE";
+
+const FILE_SERVICE_NAME = "cubestack-api";
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
-/** The file service's base URL, or null when the deployment has none. */
+/** The file service's base URL, or null when neither an override nor the
+ * portal's namespace is known (which the console shows as a state rather than a
+ * broken page). */
 export function fileApiBaseUrl(): string | null {
   const url = (process.env[FILE_API_URL_ENV] ?? "").trim().replace(/\/+$/, "");
-  return url || null;
+  if (url) return url;
+  const namespace = (process.env[POD_NAMESPACE_ENV] ?? "").trim();
+  return namespace ? `http://${FILE_SERVICE_NAME}.${namespace}.svc` : null;
 }
 
 /** The internal API prefix for one space (design §10.2). Both segments are
