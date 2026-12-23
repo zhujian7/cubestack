@@ -977,6 +977,7 @@ const zhCN = {
   "ds.fs.ENTRY_NOT_FOUND": "找不到这个条目,可能已经被删除或改名。",
   "ds.fs.DIRECTORY_LIMIT_EXCEEDED": "目录的条目数或层级超出上限,这次操作被中止。",
   "ds.fs.DATA_SPACE_TYPE_INVALID": "这个数据空间没有有效类型,不能写入文件;请联系管理员。",
+  "ds.fs.DATA_SPACE_FULL": "这个数据空间已经写满了,请删除不需要的文件后再试。",
   "ds.fs.INVALID_REQUEST": "请求的内容不符合文件服务的要求。",
 } as const;
 
@@ -1927,6 +1928,7 @@ const zhTW: Dictionary = {
   "ds.fs.ENTRY_NOT_FOUND": "找不到這個項目,可能已經被刪除或改名。",
   "ds.fs.DIRECTORY_LIMIT_EXCEEDED": "目錄的項目數或層級超出上限,這次操作被中止。",
   "ds.fs.DATA_SPACE_TYPE_INVALID": "這個資料空間沒有有效類型,不能寫入檔案;請聯絡管理員。",
+  "ds.fs.DATA_SPACE_FULL": "這個資料空間已經寫滿了,請刪除不需要的檔案後再試。",
   "ds.fs.INVALID_REQUEST": "請求的內容不符合檔案服務的要求。",
 };
 
@@ -2874,6 +2876,7 @@ const en: Dictionary = {
   "ds.fs.ENTRY_NOT_FOUND": "No such entry: it may have been deleted or renamed.",
   "ds.fs.DIRECTORY_LIMIT_EXCEEDED": "The directory holds more entries, or more levels, than one operation allows.",
   "ds.fs.DATA_SPACE_TYPE_INVALID": "This data space has no valid type, so nothing can be written; tell your administrator.",
+  "ds.fs.DATA_SPACE_FULL": "This data space is full; delete some files and try again.",
   "ds.fs.INVALID_REQUEST": "The file service could not read the request.",
 };
 
